@@ -1,59 +1,84 @@
-const csvUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSO-vNV5iU_q7NHcxVPw-0IXB4nufsHzy2mGNyTE4yWpo88sDbgt0juUO7UEhsJPDjfjNHQUnfEwFoW/pub?gid=0&single=true&output=csv";
+// ==UserScript==
+// @name         Brief Completion Button (standalone)
+// @namespace    http://your.namespace
+// @version      1.0
+// @description  מוסיף כפתור להפעלת סקריפט סיום בריף, ללא תלות ב־@require
+// @match        *://go-srv:92/YTBWA/*
+// @grant        none
+// ==/UserScript==
 
-async function run() {
-    const res = await fetch(csvUrl);
-    const data = await res.text();
+(function() {
+    'use strict';
 
-    /* 1. CSV parsing חכם */
-    const rows = data.split(/\r?\n/);
-    const emailList = {};
+    const csvUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSO-vNV5iU_q7NHcxVPw-0IXB4nufsHzy2mGNyTE4yWpo88sDbgt0juUO7UEhsJPDjfjNHQUnfEwFoW/pub?gid=0&single=true&output=csv";
 
-    rows.forEach(row => {
-        const match = row.match(/"?(.*?)"?,\s*"?(.+?)"?$/);
-        if (match) {
-            const name = match[1].trim();
-            const mail = match[2].trim();
-            if (name && mail) emailList[name] = mail;
-        }
-    });
+    async function run() {
+        const res = await fetch(csvUrl);
+        const data = await res.text();
 
-    /* 2. טקסט מהעמוד בלבד (בלי iframe בעייתיים) */
-    const fullText = document.body.innerText;
+        // 1. עיבוד הטבלה
+        const rows = data.split(/\r?\n/);
+        const emailList = {};
+        rows.forEach(row => {
+            const match = row.match(/"?(.*?)"?,\s*"?(.+?)"?$/);
+            if (match) {
+                const name = match[1].trim();
+                const mail = match[2].trim();
+                if (name && mail) emailList[name] = mail;
+            }
+        });
 
-    /* 3. מספר משימה */
-    const taskMatch = fullText.match(/מספר משימה:\s*(\d{6})[-_]?([^\s\n\r]*)/);
-    const displayId = taskMatch 
-        ? `${taskMatch[1]}_${taskMatch[2] || ""}`.replace(/_$/, "")
-        : (fullText.match(/\d{6}/) || [""])[0];
+        // 2. טקסט מהעמוד
+        const fullText = document.body.innerText;
 
-    /* 4. שם הכותב */
-    const nameMatch = fullText.match(/כותב הבריף:\s*(.+)/);
-    const creatorName = nameMatch ? nameMatch[1].trim() : "";
+        // 3. מספר משימה
+        const taskMatch = fullText.match(/מספר משימה:\s*(\d{6})[-_]?([^\s\n\r]*)/);
+        const displayId = taskMatch
+            ? `${taskMatch[1]}_${taskMatch[2] || ""}`.replace(/_$/, "")
+            : (fullText.match(/\d{6}/) || [""])[0];
 
-    /* 5. מיילים */
-    const recipient = emailList[creatorName] || "";
-    const ccEmail = "tomg@ytbwa.co.il";
+        // 4. שם כותב
+        const nameMatch = fullText.match(/כותב הבריף:\s*(.+)/);
+        const creatorName = nameMatch ? nameMatch[1].trim() : "";
 
-    /* 6. בלוקים */
-    const headerBlock = (fullText.match(/מספר משימה:[\\s\\S]*?מועד מבוקש:.+/) || [""])[0];
+        // 5. שיוך מייל
+        const recipient = emailList[creatorName] || "";
+        const ccEmail = "tomg@ytbwa.co.il";
 
-    const correctionsMatch = fullText.match(/(תיקונים נדרשים:|מה נדרש|תיקונים:)[\\s\\S]+?(?=רפרנס עיצוב|מספר בריף|$)/);
-    const correctionsBlock = correctionsMatch ? correctionsMatch[0].trim() : "";
+        // 6. בלוקים
+        const headerBlock = (fullText.match(/מספר משימה:[\s\S]*?מועד מבוקש:.+/) || [""])[0];
+        const correctionsMatch = fullText.match(/(תיקונים נדרשים:|מה נדרש|תיקונים:)[\s\S]+?(?=רפרנס עיצוב|מספר בריף|$)/);
+        const correctionsBlock = correctionsMatch ? correctionsMatch[0].trim() : "";
 
-    /* 7. בניית מייל */
-    const subject = `סיום ביצוע בריף: ${displayId}`;
+        // 7. בניית מייל
+        const subject = `סיום ביצוע בריף: ${displayId}`;
+        const body = `היי ${creatorName},\n\nסיימתי לעבוד על הבריף. מצורף הקובץ.\n\n${headerBlock}\n\n${correctionsBlock}`;
 
-    const body = `היי ${creatorName},
+        // 8. פתיחת מייל
+        window.location.href = `mailto:${recipient}?cc=${ccEmail}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    }
 
-סיימתי לעבוד על הבריף. מצורף הקובץ.
+    // יצירת הכפתור
+    function addBriefButton() {
+        const btn = document.createElement('button');
+        btn.innerText = 'סיום בריף';
+        btn.style.position = 'fixed';
+        btn.style.bottom = '20px';
+        btn.style.right = '20px';
+        btn.style.padding = '8px 14px';
+        btn.style.background = '#4CAF50';
+        btn.style.color = '#fff';
+        btn.style.border = 'none';
+        btn.style.borderRadius = '4px';
+        btn.style.cursor = 'pointer';
+        btn.style.zIndex = '9999';
+        btn.addEventListener('click', run);
+        document.body.appendChild(btn);
+    }
 
-${headerBlock}
-
-${correctionsBlock}`;
-
-    /* 8. פתיחה */
-    window.location.href =
-        `mailto:${recipient}?cc=${ccEmail}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-}
-
-// פונקציית run מוכנה לקריאה מבחוץ (למשל מכפתור בדף)
+    if (document.readyState === 'complete' || document.readyState === 'interactive') {
+        addBriefButton();
+    } else {
+        window.addEventListener('DOMContentLoaded', addBriefButton);
+    }
+})();
