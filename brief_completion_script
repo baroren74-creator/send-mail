@@ -35,9 +35,9 @@ async function run() {
     const ccEmail = "tomg@ytbwa.co.il";
 
     /* 6. בלוקים */
-    const headerBlock = (fullText.match(/מספר משימה:[\s\S]*?מועד מבוקש:.+/) || [""])[0];
+    const headerBlock = (fullText.match(/מספר משימה:[\\s\\S]*?מועד מבוקש:.+/) || [""])[0];
 
-    const correctionsMatch = fullText.match(/(תיקונים נדרשים:|מה נדרש|תיקונים:)[\s\S]+?(?=רפרנס עיצוב|מספר בריף|$)/);
+    const correctionsMatch = fullText.match(/(תיקונים נדרשים:|מה נדרש|תיקונים:)[\\s\\S]+?(?=רפרנס עיצוב|מספר בריף|$)/);
     const correctionsBlock = correctionsMatch ? correctionsMatch[0].trim() : "";
 
     /* 7. בניית מייל */
@@ -56,4 +56,4 @@ ${correctionsBlock}`;
         `mailto:${recipient}?cc=${ccEmail}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
-run();
+// פונקציית run מוכנה לקריאה מבחוץ (למשל מכפתור בדף)
