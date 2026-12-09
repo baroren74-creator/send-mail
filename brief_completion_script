@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Brief Completion Button (standalone)
 // @namespace    http://your.namespace
-// @version      1.1.1
+// @version      1.1.2
 // @description  מייל סיום משימה עצמאי: תוכן מלא וקישורי גו, ללא כוורת
 // @match        *://go-srv:92/YTBWA/*
 // @grant        none
@@ -46,6 +46,38 @@
     const urls=[...new Set((explicit.length?explicit:valid).map(v=>v.url))];
     return urls.length===1?urls[0]:'';
   }
+  function rowTargets(doc, task) {
+    const targets=[];
+    for(const row of doc.querySelectorAll('tr')) {
+      if(!/^tr_[0-9]+$/.test(row.id))continue;
+      const text=row.innerText||row.textContent||'';
+      const ids=[...new Set([...text.matchAll(/(\d{5,7})[-_](\d+)(?=[_\s-]|$)/g)].map(m=>m[1]+'_'+Number(m[2])))];
+      if(ids.length!==1||ids[0]!==task.id)continue;
+      for(const el of row.querySelectorAll('[href],[onclick]')) {
+        if(el.closest('tr')!==row)continue;
+        const raw=(el.getAttribute('href')||'')+' '+(el.getAttribute('onclick')||'');
+        targets.push(...[...raw.matchAll(/smb:\/\/fileserver2\/go\/[^"'<>\s]+/gi)].map(m=>m[0]));
+      }
+    }
+    return targets;
+  }
+  async function automaticTargets(data) {
+    const task=identity(data.text);
+    if(chooseURL(data.targets,task))return data.targets;
+    // Read only the existing Data task list, using the user's current Data session.
+    const url=new URL('/YTBWA/MissionsManage/?WorkOnly=1',document.baseURI);
+    const response=await fetch(url.href,{credentials:'same-origin',signal:AbortSignal.timeout(12000)});
+    if(!response.ok)throw Error('לא ניתן לקרוא את רשימת המשימות בדאטה. רענן את החיבור לדאטה ונסה שוב.');
+    if(response.url && new URL(response.url).origin!==url.origin)throw Error('דאטה הפנה לכתובת אחרת.');
+    const bytes=await response.arrayBuffer();
+    const contentType=response.headers.get('content-type')||'';
+    const charset=(contentType.match(/charset=["']?([^;"'\s]+)/i)||[])[1]||'windows-1255';
+    const html=new TextDecoder(charset).decode(bytes);
+    const parsed=new DOMParser().parseFromString(html,'text/html');
+    const found=rowTargets(parsed,task);
+    if(!chooseURL(found,task))throw Error('לא נמצאה תיקיית גו חד־משמעית בשורת המשימה בדאטה. פתח את רשימת המשימות ורענן אותה.');
+    return found;
+  }
   function computerPlatform(nav) {
     const name=String(nav?.userAgentData?.platform||nav?.platform||nav?.userAgent||'');
     if(/Mac|iPhone|iPad/i.test(name))return 'mac';
@@ -71,7 +103,7 @@
     const html='<div dir="rtl" style="font-family:Arial,sans-serif;text-align:right">'+escapeHTML(opening).replace(/\n/g,'<br>')+'<br>'+htmlLinks+'<br><br><strong>תוכן המשימה — מה התבקשתי לבצע:</strong><div style="white-space:pre-wrap">'+escapeHTML(data.text)+'</div>'+data.images.map(u=>'<p><a href="'+escapeHTML(u)+'">תמונה / רפרנס מהמשימה</a></p>').join('')+escapeHTML(closing).replace(/\n/g,'<br>')+'</div>';
     return {plain,html,to,subject,mac,pc,mailto:'mailto:'+encodeURIComponent(to)+'?cc=tomg%40ytbwa.co.il&subject='+encodeURIComponent(subject)};
   }
-  if(typeof module!=='undefined'&&module.exports){module.exports={csvRows,identity,taskURL,chooseURL,build,computerPlatform};return;}
+  if(typeof module!=='undefined'&&module.exports){module.exports={csvRows,identity,taskURL,chooseURL,build,computerPlatform,rowTargets};return;}
 
   const docs=()=>{const result=[];function visit(w){try{result.push(w.document);for(let i=0;i<w.frames.length;i++)visit(w.frames[i]);}catch{}}visit(window);return result;};
   function readTask(){
@@ -119,7 +151,7 @@
           window.location.href=ready.mailto;ready=null;btn.textContent='הכן מייל סיום';return;
         }
         btn.disabled=true;const data=readTask();
-        if(!chooseURL(data.targets,identity(data.text))){const entered=prompt('הדבק את כתובת תיקיית גו הרשמית של המשימה או הבריף:');if(!entered)return;data.targets=[entered.trim()];}
+        data.targets=await automaticTargets(data);
         const response=await fetch(CSV_URL,{signal:AbortSignal.timeout(12000),credentials:'omit'});
         if(!response.ok)throw Error('טבלת אנשי הקשר אינה זמינה.');
         ready={...build({...data,csv:await response.text(),platform:computerPlatform(navigator)}),source:data.text};btn.textContent='העתק תוכן ופתח מייל';
