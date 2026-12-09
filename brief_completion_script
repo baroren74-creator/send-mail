@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Brief Completion Button (standalone)
 // @namespace    http://your.namespace
-// @version      1.1.2
+// @version      1.1.3
 // @description  מייל סיום משימה עצמאי: תוכן מלא וקישורי גו, ללא כוורת
 // @match        *://go-srv:92/YTBWA/*
 // @grant        none
@@ -84,6 +84,9 @@
     if(/Win/i.test(name))return 'pc';
     return 'unknown';
   }
+  function compactText(text) {
+    return String(text).replace(/\r\n?/g,'\n').split('\n').map(line=>line.replace(/[ \t\u00a0]+/g,' ').trim()).join('\n').replace(/\n{3,}/g,'\n\n').trim();
+  }
   function build(data) {
     const task=identity(data.text), mac=chooseURL(data.targets,task);
     if(!mac)throw Error('לא זוהתה תיקיית גו חד־משמעית למשימה.');
@@ -95,15 +98,16 @@
     const emailRows=csvRows(data.csv).filter(r=>r[0]?.trim()===creator);
     const mails=[...new Set(emailRows.map(r=>r[1]?.trim()).filter(v=>/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(v)))];
     const to=mails.length===1?mails[0]:'';
-    const title=(data.text.match(/נושא המשימה\s*:\s*([^\n\r]+)/)||[])[1]?.trim()||'';
+    const title=((data.text.match(/נושא המשימה\s*:\s*([^\n\r]+)/)||[])[1]||'').split(/\t|\s+יורד היום\s*:/)[0].trim();
+    const bodyText=compactText(data.text);
     const subject='סיום משימה ('+task.id+')'+(title?' — '+title:'');
     const opening='היי'+(creator?' '+creator.split(/\s+/)[0]:'')+',\n\nסיימתי לעבוד על המשימה, מצורף בגו.';
     const closing='\n\nתודה,'; // The sender's own Mail signature supplies their name.
-    const plain=opening+'\n'+plainLinks+'\n\nתוכן המשימה — מה התבקשתי לבצע:\n'+data.text+(data.images.length?'\n\nתמונות ורפרנסים:\n'+data.images.join('\n'):'')+closing;
-    const html='<div dir="rtl" style="font-family:Arial,sans-serif;text-align:right">'+escapeHTML(opening).replace(/\n/g,'<br>')+'<br>'+htmlLinks+'<br><br><strong>תוכן המשימה — מה התבקשתי לבצע:</strong><div style="white-space:pre-wrap">'+escapeHTML(data.text)+'</div>'+data.images.map(u=>'<p><a href="'+escapeHTML(u)+'">תמונה / רפרנס מהמשימה</a></p>').join('')+escapeHTML(closing).replace(/\n/g,'<br>')+'</div>';
+    const plain=opening+'\n'+plainLinks+'\n\nתוכן המשימה — מה התבקשתי לבצע:\n'+bodyText+(data.images.length?'\n\nתמונות ורפרנסים:\n'+data.images.join('\n'):'')+closing;
+    const html='<div dir="rtl" style="font-family:Arial,sans-serif;text-align:right">'+escapeHTML(opening).replace(/\n/g,'<br>')+'<br>'+htmlLinks+'<br><br><strong>תוכן המשימה — מה התבקשתי לבצע:</strong><div style="margin:8px 0;line-height:1.35">'+escapeHTML(bodyText).replace(/\n/g,'<br>')+'</div>'+data.images.map(u=>'<p><a href="'+escapeHTML(u)+'">תמונה / רפרנס מהמשימה</a></p>').join('')+escapeHTML(closing).replace(/\n/g,'<br>')+'</div>';
     return {plain,html,to,subject,mac,pc,mailto:'mailto:'+encodeURIComponent(to)+'?cc=tomg%40ytbwa.co.il&subject='+encodeURIComponent(subject)};
   }
-  if(typeof module!=='undefined'&&module.exports){module.exports={csvRows,identity,taskURL,chooseURL,build,computerPlatform,rowTargets};return;}
+  if(typeof module!=='undefined'&&module.exports){module.exports={csvRows,identity,taskURL,chooseURL,build,computerPlatform,rowTargets,compactText};return;}
 
   const docs=()=>{const result=[];function visit(w){try{result.push(w.document);for(let i=0;i<w.frames.length;i++)visit(w.frames[i]);}catch{}}visit(window);return result;};
   function readTask(){
