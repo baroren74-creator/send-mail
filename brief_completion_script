@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Brief Completion Button (standalone)
 // @namespace    http://your.namespace
-// @version      1.1.0
+// @version      1.1.1
 // @description  מייל סיום משימה עצמאי: תוכן מלא וקישורי גו, ללא כוורת
 // @match        *://go-srv:92/YTBWA/*
 // @grant        none
@@ -72,7 +72,7 @@
     return {plain,html,to,subject,mac,pc,mailto:'mailto:'+encodeURIComponent(to)+'?cc=tomg%40ytbwa.co.il&subject='+encodeURIComponent(subject)};
   }
   if(typeof module!=='undefined'&&module.exports){module.exports={csvRows,identity,taskURL,chooseURL,build,computerPlatform};return;}
-  if(window.top!==window.self)return;
+
   const docs=()=>{const result=[];function visit(w){try{result.push(w.document);for(let i=0;i<w.frames.length;i++)visit(w.frames[i]);}catch{}}visit(window);return result;};
   function readTask(){
     const candidates=[];
@@ -100,8 +100,13 @@
     return copied;
   }
   function install(){
-    if(document.querySelector('[data-bee-mail]'))return;
-    const btn=document.createElement('button');btn.dataset.beeMail='';btn.textContent='הכן מייל סיום';
+    // Frameset bodies do not display appended controls. Mount in a visible body.
+    const available=docs().filter(d=>d.body && d.body.tagName!=='FRAMESET');
+    const taskDocs=available.filter(d=>{try{identity(d.body.innerText||'');return true;}catch{return false;}});
+    const host=taskDocs.at(-1)||available.at(-1);
+    if(!host)return;
+    if(available.some(d=>d.querySelector('[data-bee-mail]')))return;
+    const btn=host.createElement('button');btn.dataset.beeMail='';btn.textContent='הכן מייל סיום';
     // Preserve the existing standalone button's styling and placement.
     Object.assign(btn.style,{position:'fixed',bottom:'20px',right:'20px',padding:'8px 14px',background:'#4CAF50',color:'#fff',border:'none',borderRadius:'4px',cursor:'pointer',zIndex:'9999'});
     let ready=null;
@@ -120,7 +125,7 @@
         ready={...build({...data,csv:await response.text(),platform:computerPlatform(navigator)}),source:data.text};btn.textContent='העתק תוכן ופתח מייל';
       }catch(error){ready=null;btn.textContent='הכן מייל סיום';alert(error.message||'לא ניתן להכין את המייל.');}
       finally{btn.disabled=false;}
-    });document.body.appendChild(btn);
+    });host.body.appendChild(btn);
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();
