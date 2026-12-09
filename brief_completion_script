@@ -1,84 +1,126 @@
 // ==UserScript==
 // @name         Brief Completion Button (standalone)
 // @namespace    http://your.namespace
-// @version      1.0
-// @description  מוסיף כפתור להפעלת סקריפט סיום בריף, ללא תלות ב־@require
+// @version      1.1.0
+// @description  מייל סיום משימה עצמאי: תוכן מלא וקישורי גו, ללא כוורת
 // @match        *://go-srv:92/YTBWA/*
 // @grant        none
 // ==/UserScript==
-
-(function() {
-    'use strict';
-
-    const csvUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSO-vNV5iU_q7NHcxVPw-0IXB4nufsHzy2mGNyTE4yWpo88sDbgt0juUO7UEhsJPDjfjNHQUnfEwFoW/pub?gid=0&single=true&output=csv";
-
-    async function run() {
-        const res = await fetch(csvUrl);
-        const data = await res.text();
-
-        // 1. עיבוד הטבלה
-        const rows = data.split(/\r?\n/);
-        const emailList = {};
-        rows.forEach(row => {
-            const match = row.match(/"?(.*?)"?,\s*"?(.+?)"?$/);
-            if (match) {
-                const name = match[1].trim();
-                const mail = match[2].trim();
-                if (name && mail) emailList[name] = mail;
-            }
-        });
-
-        // 2. טקסט מהעמוד
-        const fullText = document.body.innerText;
-
-        // 3. מספר משימה
-        const taskMatch = fullText.match(/מספר משימה:\s*(\d{6})[-_]?([^\s\n\r]*)/);
-        const displayId = taskMatch
-            ? `${taskMatch[1]}_${taskMatch[2] || ""}`.replace(/_$/, "")
-            : (fullText.match(/\d{6}/) || [""])[0];
-
-        // 4. שם כותב
-        const nameMatch = fullText.match(/כותב הבריף:\s*(.+)/);
-        const creatorName = nameMatch ? nameMatch[1].trim() : "";
-
-        // 5. שיוך מייל
-        const recipient = emailList[creatorName] || "";
-        const ccEmail = "tomg@ytbwa.co.il";
-
-        // 6. בלוקים
-        const headerBlock = (fullText.match(/מספר משימה:[\s\S]*?מועד מבוקש:.+/) || [""])[0];
-        const correctionsMatch = fullText.match(/(תיקונים נדרשים:|מה נדרש|תיקונים:)[\s\S]+?(?=רפרנס עיצוב|מספר בריף|$)/);
-        const correctionsBlock = correctionsMatch ? correctionsMatch[0].trim() : "";
-
-        // 7. בניית מייל
-        const subject = `סיום ביצוע בריף: ${displayId}`;
-        const body = `היי ${creatorName},\n\nסיימתי לעבוד על הבריף. מצורף הקובץ.\n\n${headerBlock}\n\n${correctionsBlock}`;
-
-        // 8. פתיחת מייל
-        window.location.href = `mailto:${recipient}?cc=${ccEmail}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+(function () {
+  'use strict';
+  const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSO-vNV5iU_q7NHcxVPw-0IXB4nufsHzy2mGNyTE4yWpo88sDbgt0juUO7UEhsJPDjfjNHQUnfEwFoW/pub?gid=0&single=true&output=csv';
+  const escapeHTML = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function csvRows(text) {
+    const rows = []; let row = [], cell = '', quoted = false;
+    for (let i=0;i<text.length;i++) {
+      const c=text[i];
+      if(c==='"') { if(quoted && text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted; }
+      else if(c===',' && !quoted){row.push(cell);cell='';}
+      else if((c==='\n'||c==='\r') && !quoted){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);rows.push(row);row=[];cell='';}
+      else cell+=c;
     }
-
-    // יצירת הכפתור
-    function addBriefButton() {
-        const btn = document.createElement('button');
-        btn.innerText = 'סיום בריף';
-        btn.style.position = 'fixed';
-        btn.style.bottom = '20px';
-        btn.style.right = '20px';
-        btn.style.padding = '8px 14px';
-        btn.style.background = '#4CAF50';
-        btn.style.color = '#fff';
-        btn.style.border = 'none';
-        btn.style.borderRadius = '4px';
-        btn.style.cursor = 'pointer';
-        btn.style.zIndex = '9999';
-        btn.addEventListener('click', run);
-        document.body.appendChild(btn);
+    if(quoted)throw Error('טבלת אנשי הקשר אינה תקינה.');
+    if(cell||row.length){row.push(cell);rows.push(row);} return rows;
+  }
+  function identity(text) {
+    const found=[...text.matchAll(/מספר משימה\s*:\s*(\d{5,7})[-_](\d+)\b/g)];
+    const ids=[...new Set(found.map(m=>m[1]+'_'+Number(m[2])))];
+    if(ids.length!==1)throw Error('פתח את דף פרטי המשימה היחידה לפני הכנת המייל.');
+    const [brief,mission]=ids[0].split('_'); return {id:ids[0],brief,mission};
+  }
+  function taskURL(value, task) {
+    try {
+      const u=new URL(value);
+      if(u.protocol!=='smb:'||u.host.toLowerCase()!=='fileserver2'||u.username||u.password||u.search||u.hash)return '';
+      const parts=u.pathname.split('/').slice(1).map(decodeURIComponent);
+      if(parts[0].toLowerCase()!=='go'||parts.length<3||parts.some(p=>!p||p==='.'||p==='..'||/[/\\\x00-\x1f\x7f]/.test(p)))return '';
+      const last=parts.at(-1);
+      if(last===task.brief)parts.push(task.brief+'-'+task.mission);
+      else {const m=last.match(/^(\d{5,7})[-_](\d+)(?:[^\d].*)?$/);if(!m||m[1]!==task.brief||Number(m[2])!==Number(task.mission))return '';}
+      return 'smb://fileserver2/'+parts.map(encodeURIComponent).join('/');
+    } catch{return '';}
+  }
+  function chooseURL(values,task) {
+    const valid=values.map(v=>({original:v,url:taskURL(v,task)})).filter(v=>v.url);
+    const explicit=valid.filter(v=>decodeURIComponent(new URL(v.original).pathname).split('/').at(-1)!==task.brief);
+    const urls=[...new Set((explicit.length?explicit:valid).map(v=>v.url))];
+    return urls.length===1?urls[0]:'';
+  }
+  function computerPlatform(nav) {
+    const name=String(nav?.userAgentData?.platform||nav?.platform||nav?.userAgent||'');
+    if(/Mac|iPhone|iPad/i.test(name))return 'mac';
+    if(/Win/i.test(name))return 'pc';
+    return 'unknown';
+  }
+  function build(data) {
+    const task=identity(data.text), mac=chooseURL(data.targets,task);
+    if(!mac)throw Error('לא זוהתה תיקיית גו חד־משמעית למשימה.');
+    const pc=mac.replace(/^smb:/,'file:');
+    const links=data.platform==='mac'?[{label:'מק',url:mac}]:data.platform==='pc'?[{label:'פי־סי',url:pc}]:[{label:'מק',url:mac},{label:'פי־סי',url:pc}];
+    const plainLinks='לפתיחה — '+links.map(l=>l.label+': '+l.url).join(' - ');
+    const htmlLinks='לפתיחה — '+links.map(l=>'<a href="'+escapeHTML(l.url)+'">'+l.label+'</a>').join(' - ');
+    const creator=(data.text.match(/כותב המשימה\s*:\s*([^\n\r]+)/)||data.text.match(/כותב הבריף\s*:\s*([^\n\r]+)/)||[])[1]?.trim()||'';
+    const emailRows=csvRows(data.csv).filter(r=>r[0]?.trim()===creator);
+    const mails=[...new Set(emailRows.map(r=>r[1]?.trim()).filter(v=>/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(v)))];
+    const to=mails.length===1?mails[0]:'';
+    const title=(data.text.match(/נושא המשימה\s*:\s*([^\n\r]+)/)||[])[1]?.trim()||'';
+    const subject='סיום משימה ('+task.id+')'+(title?' — '+title:'');
+    const opening='היי'+(creator?' '+creator.split(/\s+/)[0]:'')+',\n\nסיימתי לעבוד על המשימה, מצורף בגו.';
+    const closing='\n\nתודה,'; // The sender's own Mail signature supplies their name.
+    const plain=opening+'\n'+plainLinks+'\n\nתוכן המשימה — מה התבקשתי לבצע:\n'+data.text+(data.images.length?'\n\nתמונות ורפרנסים:\n'+data.images.join('\n'):'')+closing;
+    const html='<div dir="rtl" style="font-family:Arial,sans-serif;text-align:right">'+escapeHTML(opening).replace(/\n/g,'<br>')+'<br>'+htmlLinks+'<br><br><strong>תוכן המשימה — מה התבקשתי לבצע:</strong><div style="white-space:pre-wrap">'+escapeHTML(data.text)+'</div>'+data.images.map(u=>'<p><a href="'+escapeHTML(u)+'">תמונה / רפרנס מהמשימה</a></p>').join('')+escapeHTML(closing).replace(/\n/g,'<br>')+'</div>';
+    return {plain,html,to,subject,mac,pc,mailto:'mailto:'+encodeURIComponent(to)+'?cc=tomg%40ytbwa.co.il&subject='+encodeURIComponent(subject)};
+  }
+  if(typeof module!=='undefined'&&module.exports){module.exports={csvRows,identity,taskURL,chooseURL,build,computerPlatform};return;}
+  if(window.top!==window.self)return;
+  const docs=()=>{const result=[];function visit(w){try{result.push(w.document);for(let i=0;i<w.frames.length;i++)visit(w.frames[i]);}catch{}}visit(window);return result;};
+  function readTask(){
+    const candidates=[];
+    for(const doc of docs()){
+      const clone=doc.body.cloneNode(true);
+      clone.querySelectorAll('script,style,nav,button,input,select,textarea,[data-bee-mail]').forEach(n=>n.remove());
+      const text=(doc.body.innerText||'').replace(/(?:הכן מייל סיום|העתק תוכן ופתח מייל)\s*$/,'').trim();
+      try{identity(text);candidates.push({doc,text,clone});}catch{}
     }
-
-    if (document.readyState === 'complete' || document.readyState === 'interactive') {
-        addBriefButton();
-    } else {
-        window.addEventListener('DOMContentLoaded', addBriefButton);
+    const unique=[...new Map(candidates.map(c=>[c.text,c])).values()];
+    if(unique.length!==1)throw Error('פתח את פרטי המשימה בלבד; לא ניתן לבחור בבטחה מתוך הרשימה.');
+    const {doc,text,clone}=unique[0];const targets=[];
+    for(const d of docs())for(const el of d.querySelectorAll('[href],[onclick]')){
+      const source=(el.getAttribute('href')||'')+' '+(el.getAttribute('onclick')||'');
+      targets.push(...[...source.matchAll(/smb:\/\/fileserver2\/go\/[^"'<>\s]+/gi)].map(m=>m[0]));
     }
+    const images=[...new Set([...clone.querySelectorAll('img[src]')].map(el=>{try{const u=new URL(el.getAttribute('src'),doc.baseURI);return /^https?:$/.test(u.protocol)&&u.origin===new URL(doc.baseURI).origin?u.href:'';}catch{return '';}}).filter(Boolean))];
+    return {text,targets,images};
+  }
+  function copy(content){
+    let copied=false;
+    const handler=e=>{e.preventDefault();e.clipboardData.setData('text/html',content.html);e.clipboardData.setData('text/plain',content.plain);copied=true;};
+    document.addEventListener('copy',handler);
+    try{document.execCommand('copy');}finally{document.removeEventListener('copy',handler);}
+    return copied;
+  }
+  function install(){
+    if(document.querySelector('[data-bee-mail]'))return;
+    const btn=document.createElement('button');btn.dataset.beeMail='';btn.textContent='הכן מייל סיום';
+    // Preserve the existing standalone button's styling and placement.
+    Object.assign(btn.style,{position:'fixed',bottom:'20px',right:'20px',padding:'8px 14px',background:'#4CAF50',color:'#fff',border:'none',borderRadius:'4px',cursor:'pointer',zIndex:'9999'});
+    let ready=null;
+    btn.addEventListener('click',async()=>{
+      try{
+        if(ready){
+          if(readTask().text!==ready.source)throw Error('תוכן המשימה השתנה. הכן שוב את המייל.');
+          if(!copy(ready))throw Error('הדפדפן לא אישר העתקה. לא נפתח מייל.');
+          alert('התוכן הועתק. במייל שייפתח הדבק אותו בעזרת Cmd+V במק או Ctrl+V בפי־סי. תמונות כלולות כקישורים למקור. השליחה נשארת בידיך.'+(ready.to?'':'\nלא נמצא נמען ודאי; יש לבחור אותו במייל.'));
+          window.location.href=ready.mailto;ready=null;btn.textContent='הכן מייל סיום';return;
+        }
+        btn.disabled=true;const data=readTask();
+        if(!chooseURL(data.targets,identity(data.text))){const entered=prompt('הדבק את כתובת תיקיית גו הרשמית של המשימה או הבריף:');if(!entered)return;data.targets=[entered.trim()];}
+        const response=await fetch(CSV_URL,{signal:AbortSignal.timeout(12000),credentials:'omit'});
+        if(!response.ok)throw Error('טבלת אנשי הקשר אינה זמינה.');
+        ready={...build({...data,csv:await response.text(),platform:computerPlatform(navigator)}),source:data.text};btn.textContent='העתק תוכן ופתח מייל';
+      }catch(error){ready=null;btn.textContent='הכן מייל סיום';alert(error.message||'לא ניתן להכין את המייל.');}
+      finally{btn.disabled=false;}
+    });document.body.appendChild(btn);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();
