@@ -88,12 +88,12 @@ if CommandLine.arguments.contains("--test") {
 } else if CommandLine.arguments.contains("--once") {
     convertDraft()
 } else {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.prohibited)
     let workspace = NSWorkspace.shared
-    var previous = workspace.frontmostApplication?.bundleIdentifier
     _ = workspace.notificationCenter.addObserver(forName:NSWorkspace.didActivateApplicationNotification,object:nil,queue:.main) { note in
         let current = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
-        defer { previous = current }
-        if previous == "com.google.Chrome" && current == "com.apple.mail" { convertDraft() }
+        if current == "com.apple.mail" { convertDraft() }
     }
-    RunLoop.main.run()
+    app.run()
 }
