@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Brief Completion Button (standalone)
 // @namespace    http://your.namespace
-// @version      1.1.7
+// @version      1.1.8
 // @description  מייל סיום משימה עצמאי: תוכן מלא וקישורי גו, ללא כוורת
 // @match        *://go-srv:92/YTBWA/*
 // @grant        none
@@ -109,7 +109,8 @@
     const opening='היי'+(creator?' '+creator.split(/\s+/)[0]:'')+',\n\nסיימתי לעבוד על המשימה, מצורף בגו.';
     const closing='\n\nתודה,'; // The sender's own Mail signature supplies their name.
     const plain=opening+'\n'+plainLinks+'\n\nתוכן המשימה — מה התבקשתי לבצע:\n'+bodyText+(data.images.length?'\n\nתמונות ורפרנסים:\n'+data.images.join('\n'):'')+closing;
-    const html='<div dir="rtl" style="font-family:Arial,sans-serif;text-align:right">'+escapeHTML(opening).replace(/\n/g,'<br>')+'<br>'+htmlLinks+'<br><br><strong>תוכן המשימה — מה התבקשתי לבצע:</strong><div style="margin:8px 0;line-height:1.35">'+escapeHTML(bodyText).replace(/\n/g,'<br>')+'</div>'+data.images.map(u=>'<p><a href="'+escapeHTML(u)+'">תמונה / רפרנס מהמשימה</a></p>').join('')+escapeHTML(closing).replace(/\n/g,'<br>')+'</div>';
+    const stamp=data.platform==='mac'?' data-go-draft="'+task.id+':'+Math.floor(Date.now()/1000)+'"':'';
+    const html='<div dir="rtl"'+stamp+' style="font-family:Arial,sans-serif;text-align:right">'+escapeHTML(opening).replace(/\n/g,'<br>')+'<br>'+htmlLinks+'<br><br><strong>תוכן המשימה — מה התבקשתי לבצע:</strong><div style="margin:8px 0;line-height:1.35">'+escapeHTML(bodyText).replace(/\n/g,'<br>')+'</div>'+data.images.map(u=>'<p><a href="'+escapeHTML(u)+'">תמונה / רפרנס מהמשימה</a></p>').join('')+escapeHTML(closing).replace(/\n/g,'<br>')+'</div>';
     return {plain,html,to,subject,mac,pc,mailto:'mailto:'+encodeURIComponent(to)+'?cc=tomg%40ytbwa.co.il&subject='+encodeURIComponent(subject)};
   }
   if(typeof module!=='undefined'&&module.exports){module.exports={csvRows,identity,taskURL,chooseURL,build,computerPlatform,rowTargets,compactText};return;}
