@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Brief Completion Button (standalone)
 // @namespace    http://your.namespace
-// @version      1.1.6
+// @version      1.1.7
 // @description  מייל סיום משימה עצמאי: תוכן מלא וקישורי גו, ללא כוורת
 // @match        *://go-srv:92/YTBWA/*
 // @grant        none
@@ -94,7 +94,11 @@
     // The recipient may use a different OS. Keep both destinations in every copy.
     const links=[{label:'לפתיחה ב־Mac',url:mac},{label:'לפתיחה ב־PC',url:pc}];
     const plainLinks=links.map(l=>l.label+': '+l.url).join('\n');
-    const htmlLinks=links.map(l=>'<a href="'+escapeHTML(l.url)+'">'+l.label+'</a>').join('<br>');
+    // Mail on macOS can remove file: anchors during HTML paste. Keep the
+    // validated Windows path readable outside the anchor in that case.
+    const unc='\\\\fileserver2'+new URL(pc).pathname.split('/').map(decodeURIComponent).join('\\');
+    const htmlLinks=links.map(l=>'<a href="'+escapeHTML(l.url)+'">'+l.label+'</a>').join('<br>')
+      +' — <span dir="ltr" style="unicode-bidi:isolate">'+escapeHTML(unc)+'</span>';
     const creator=(data.text.match(/כותב המשימה\s*:\s*([^\n\r]+)/)||data.text.match(/כותב הבריף\s*:\s*([^\n\r]+)/)||[])[1]?.trim()||'';
     const emailRows=csvRows(data.csv).filter(r=>r[0]?.trim()===creator);
     const mails=[...new Set(emailRows.map(r=>r[1]?.trim()).filter(v=>/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(v)))];
