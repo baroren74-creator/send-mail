@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Brief Completion Button (standalone)
 // @namespace    http://your.namespace
-// @version      1.1.3
+// @version      1.1.5
 // @description  מייל סיום משימה עצמאי: תוכן מלא וקישורי גו, ללא כוורת
 // @match        *://go-srv:92/YTBWA/*
 // @grant        none
@@ -91,9 +91,10 @@
     const task=identity(data.text), mac=chooseURL(data.targets,task);
     if(!mac)throw Error('לא זוהתה תיקיית גו חד־משמעית למשימה.');
     const pc=mac.replace(/^smb:/,'file:');
-    const links=data.platform==='mac'?[{label:'מק',url:mac}]:data.platform==='pc'?[{label:'פי־סי',url:pc}]:[{label:'מק',url:mac},{label:'פי־סי',url:pc}];
-    const plainLinks='לפתיחה — '+links.map(l=>l.label+': '+l.url).join(' - ');
-    const htmlLinks='לפתיחה — '+links.map(l=>'<a href="'+escapeHTML(l.url)+'">'+l.label+'</a>').join(' - ');
+    // The recipient may use a different OS. Keep both destinations in every copy.
+    const links=[{label:'לפתיחה ב־Mac',url:mac},{label:'לפתיחה ב־PC',url:pc}];
+    const plainLinks=links.map(l=>l.label+': '+l.url).join('\n');
+    const htmlLinks=links.map(l=>'<a href="'+escapeHTML(l.url)+'">'+l.label+'</a>').join('<br>');
     const creator=(data.text.match(/כותב המשימה\s*:\s*([^\n\r]+)/)||data.text.match(/כותב הבריף\s*:\s*([^\n\r]+)/)||[])[1]?.trim()||'';
     const emailRows=csvRows(data.csv).filter(r=>r[0]?.trim()===creator);
     const mails=[...new Set(emailRows.map(r=>r[1]?.trim()).filter(v=>/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(v)))];
